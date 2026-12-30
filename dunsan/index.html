@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>로그인</title>
+<style>
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f5f6f7; color: #191919; font: 15px/1.5 Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+form { width: min(320px, calc(100vw - 40px)); box-sizing: border-box; padding: 28px; background: #fff; border-radius: 14px; box-shadow: 0 2px 16px rgba(0, 0, 0, .1); }
+label { display: block; font-weight: 600; margin-bottom: 8px; }
+input, button { width: 100%; box-sizing: border-box; padding: 11px 12px; font: inherit; border-radius: 9px; }
+input { border: 1px solid #c9cdd2; }
+button { margin-top: 12px; border: 0; background: #0066cc; color: #fff; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+p { margin: 10px 0 0; min-height: 1.5em; font-size: 13px; color: #c62828; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<form id="gate" hidden><label for="word">비밀번호</label><input id="word" type="password" autocomplete="current-password" required><button>열기</button><p role="alert" id="say"></p></form>
+<script>
+(async () => {
+  const NAME = "index", $ = id => document.getElementById(id), form = $("gate"), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const info = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json(), SLOT = "gate-" + info.salt;
+  const data = fetch(NAME + ".bin?v=" + info.v).then(r => { if (!r.ok) throw new Error("파일 없음"); return r.arrayBuffer(); }); data.catch(() => {});
+  async function open(raw) {
+    const box = await data, key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    const zip = await crypto.subtle.decrypt({ name: "AES-GCM", iv: box.slice(0, 12) }, key, box.slice(12));
+    const html = await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    document.open(); document.write(html); document.close();
+  }
+  const kept = sessionStorage.getItem(SLOT);
+  if (kept) try { return await open(bytes(kept)); } catch { sessionStorage.removeItem(SLOT); }
+  form.hidden = false; $("word").focus();
+  form.onsubmit = async e => {
+    e.preventDefault(); const b = form.querySelector("button"); b.disabled = true; $("say").textContent = "";
+    try {
+      const base = await crypto.subtle.importKey("raw", new TextEncoder().encode($("word").value.trim()), "PBKDF2", false, ["deriveBits"]);
+      const raw = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: bytes(info.salt), iterations: info.iter }, base, 256));
+      await data; sessionStorage.setItem(SLOT, btoa(String.fromCharCode(...raw))); await open(raw);
+    } catch (x) { sessionStorage.removeItem(SLOT); b.disabled = false; $("say").textContent = x.name === "OperationError" ? "비밀번호가 맞지 않습니다." : "화면을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요."; $("word").select(); }
+  };
+})().catch(() => { document.body.textContent = "화면을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요."; });
+</script>
+</body>
+</html>
